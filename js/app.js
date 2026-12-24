@@ -21,7 +21,7 @@ addEventListener("scroll",tone,{passive:true});addEventListener("resize",tone);a
 const hero=$(".hero"); let heroTick=()=>{};
 if(hero){
   const cv=$("canvas",hero), g=cv.getContext("2d"), dir=small?"img/m/":"img/d/", step=small?2:1, A=ROOM.a, B=ROOM.b, C=ROOM.c;
-  const blobs={}, bmp=new Map(), busy=new Set(); let cur=B, goal=B, manual=false, play=null, lastDraw="", err=0;
+  const blobs={}, bmp=new Map(), busy=new Set(); let cur=A, goal=A, lastDraw="", err=0;
   $(".room svg").innerHTML=ROOM.lines.map(l=>`<polyline pathLength="1" points="${l.map(p=>p.join()).join(" ")}"/>`).join("");
   const get=(f,n=3)=>fetch(dir+f+".webp").then(r=>{if(!r.ok)throw 0;return r.blob()}).then(b=>blobs[f]=b).catch(e=>{if(!n)throw e;return new Promise(r=>setTimeout(r,250*(4-n))).then(()=>get(f,n-1))});
   const decode=f=>{if(bmp.has(f)||busy.has(f)||!blobs[f])return;busy.add(f);createImageBitmap(blobs[f]).then(b=>{bmp.set(f,b);lastDraw=""},()=>{}).finally(()=>busy.delete(f))};
@@ -37,35 +37,38 @@ if(hero){
     g.clearRect(0,0,cv.width,cv.height);
     if(a&&b&&t>.02){g.globalCompositeOperation="lighter";g.globalAlpha=1-t;g.drawImage(a,0,0,cv.width,cv.height);g.globalAlpha=t;g.drawImage(b,0,0,cv.width,cv.height);g.globalAlpha=1;g.globalCompositeOperation="source-over"}
     else g.drawImage(a||b,0,0,cv.width,cv.height)};
-  const btn=$$(".when button"), AT=[A,B,C]; let state="";
-  const paint=()=>{const n=Math.min(1,Math.max(0,(cur-B)/(C-B))), id=n.toFixed(3)+(cur<(A+B)/2); if(id==state)return; state=id;
-    H.style.setProperty("--n",n.toFixed(3)); H.classList.toggle("eve",n>.5); tone(); const i=n>.5?2:cur<(A+B)/2?0:1; btn.forEach((b,k)=>b.setAttribute("aria-pressed",k==i))};
-  const prog=()=>{const r=hero.getBoundingClientRect(),m=r.height-innerHeight;return m>10?Math.min(1,Math.max(0,(-r.top-m*.08)/(m*.72))):0};
-  let seen=0, last=performance.now();
-  const run=(to,ms)=>{play={from:cur,to,t0:performance.now(),ms}};
-  btn.forEach((b,i)=>b.onclick=()=>{manual=true;run(AT[i],Math.max(500,Math.abs(AT[i]-cur)*(i==1&&cur<B?40:28)))});
-  addEventListener("scroll",()=>{if(manual&&!play&&Math.abs(scrollY-seen)>30)manual=false},{passive:true});
-  let ready=false;
+  /* прокрутка ведёт всё: вверху бетон, дальше комната собирается, потом вечер. Доли пути по первому экрану: */
+  const btn=$$(".when button"), stage=$(".stage",hero), P0=.03, P1=.56, P2=.66, P3=.92, STOP=[0,.61,.96]; let state="", full=true;
+  const path=()=>Math.max(1,hero.offsetHeight-stage.offsetHeight), top0=()=>hero.getBoundingClientRect().top+scrollY;
+  const prog=()=>Math.min(1,Math.max(0,(scrollY-top0())/path())), part=(p,a,b)=>Math.min(1,Math.max(0,(p-a)/(b-a)));
+  const frameAt=p=>p<P2?(full?A+(B-A)*part(p,P0,P1):B):B+(C-B)*part(p,P2,P3);
+  const paint=()=>{const n=part(cur,B,C), b=part(cur,A,B-6), i=n>.5?2:cur<B-8?0:1, id=n.toFixed(3)+b.toFixed(3); if(id==state)return; state=id;
+    H.style.setProperty("--n",n.toFixed(3)); H.style.setProperty("--b",b.toFixed(3)); H.classList.toggle("eve",n>.5); tone(); btn.forEach((x,k)=>x.setAttribute("aria-pressed",k==i))};
+  let last=performance.now(), go=null, ready=false;
+  /* кнопки просто прокручивают страницу к нужному месту, поэтому кнопка и прокрутка всегда совпадают */
+  btn.forEach((b,i)=>b.onclick=()=>{const from=scrollY,to=top0()+path()*STOP[i];go={from,to,t0:performance.now(),ms:Math.min(2400,Math.max(500,Math.abs(to-from)*1.5))}});
+  for(const e of ["wheel","touchstart","keydown"])addEventListener(e,()=>go=null,{passive:true});
   heroTick=now=>{const dt=Math.min(60,now-last);last=now;if(!ready)return;
+    if(go){const t=Math.min(1,Math.max(0,(now-go.t0)/go.ms));scrollTo({top:go.from+(go.to-go.from)*(t<.5?2*t*t:1-(2-2*t)**2/2),behavior:"instant"});if(t>=1)go=null}
     if(hero.getBoundingClientRect().bottom<0){H.style.setProperty("--n",0);state="";return}
-    const was=cur;
-    if(play){const t=Math.min(1,(now-play.t0)/play.ms);cur=play.from+(play.to-play.from)*(t<.5?2*t*t:1-(2-2*t)**2/2);if(t>=1){play=null;seen=scrollY}}
-    else if(!manual){goal=B+(C-B)*prog();cur+=(goal-cur)*(1-Math.exp(-dt/110));if(Math.abs(goal-cur)<.01)cur=goal}
-    near(cur,play?Math.sign(play.to-play.from)||1:cur>=was?1:-1);draw(cur);paint()};
+    const was=cur; goal=frameAt(prog()); cur+=(goal-cur)*(1-Math.exp(-dt/90)); if(Math.abs(goal-cur)<.02)cur=goal;
+    near(cur,cur>=was?1:-1);draw(cur);paint()};
   addEventListener("resize",size);size();
   /* загрузка */
   const all=[];for(let f=A;f<=C;f+=step)all.push(f); const first=all.filter(f=>f<=B&&f!=B), rest=all.filter(f=>f>B);
   const pool=async(l,cb,n=8)=>{let i=0;await Promise.all(Array.from({length:n},async()=>{while(i<l.length){const f=l[i++];try{await get(f)}catch{err++}cb&&cb()}}))};
   const need=()=>get(B).then(b=>createImageBitmap(b)).then(b=>{bmp.set(B,b);lastDraw=""}).catch(()=>{});
+  const warm=()=>{if(small)all.forEach(decode)}; /* на телефоне все кадры помещаются в память: быстрый свайп не показывает пропусков */
   if(H.classList.contains("load")){
-    scrollTo(0,0); const pct=$(".pct"), svg=$(".room svg"), t0=performance.now(), MIN=1500, MAX=9000; let done=0, ok=false;
+    scrollTo(0,0); const pct=$(".pct"), svg=$(".room svg"), t0=performance.now(), MIN=1400, MAX=9000; let done=0, ok=false;
     need(); pool(first,()=>done++).then(()=>ok=err<4);
     const tick=()=>{const t=performance.now()-t0,p=Math.min(1,t/MIN,Math.max(done/first.length,t/MAX));svg.style.setProperty("--p",p);pct.textContent=Math.round(p*100);
       if(p<1)return requestAnimationFrame(tick);
-      const full=ok||Object.keys(blobs).length>first.length-4; cur=full?A:B; ready=true; near(cur,1);
-      setTimeout(()=>{draw(cur);H.classList.remove("load");if(full)setTimeout(()=>run(B,3000),420);pool(rest)},180)};
+      full=ok||Object.keys(blobs).length>first.length-4; cur=full?A:B; ready=true; near(cur,1);
+      setTimeout(()=>{H.classList.remove("load");pool(rest).then(warm)},180)};
     requestAnimationFrame(tick);
-  }else{ready=true;need().then(()=>pool(rest)).then(()=>pool(first))}
+  }else{cur=frameAt(prog());ready=true;const s=Math.round((cur-A)/step)*step+A;
+    get(s).then(()=>decode(s),()=>{}).then(()=>pool(all.filter(f=>f!=s).sort((a,b)=>Math.abs(a-s)-Math.abs(b-s)))).then(warm)}
 }
 
 /* проекты с выключателем */
